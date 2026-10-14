@@ -1,0 +1,19 @@
+{
+  "name": "strapi-plugin-component-preview",
+  "version": "1.0.0",
+  "private": true,
+  "strapi": {
+    "name": "component-preview",
+    "displayName": "Component Preview",
+    "description": "Set component preview images from the Media Library",
+    "kind": "plugin"
+  },
+  "exports": {
+    "./strapi-admin": {
+      "import": "./admin/src/index.js"
+    },
+    "./strapi-server": {
+      "require": "./server/src/index.js"
+    }
+  }
+}
