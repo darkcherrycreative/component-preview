@@ -168,21 +168,29 @@ module.exports = ({ strapi }) => ({
       schema.info.preview = `/${previewDirectory}/${previewFileName}`;
     }
 
+    strapi.reload.isWatching = false;
     try {
       await fs.writeFile(schemaPath, `${JSON.stringify(schema, null, 2)}\n`, 'utf8');
+
+      if (schema.info.preview === undefined) {
+        delete component.info.preview;
+      } else {
+        component.info.preview = schema.info.preview;
+      }
     } catch (error) {
+      strapi.reload.resumeWatching();
       if (newPreviewFile) {
         await fs.rm(newPreviewFile, { force: true });
       }
       throw error;
     }
+    strapi.reload.isWatching = true;
 
     const previousPreviewFile = getManagedPreviewFile(previousPreview, publicDirectoryPath);
     if (previousPreviewFile && previousPreviewFile !== newPreviewFile) {
       await fs.rm(previousPreviewFile, { force: true });
     }
 
-    setImmediate(() => strapi.reload());
     ctx.body = {
       data: {
         uid,

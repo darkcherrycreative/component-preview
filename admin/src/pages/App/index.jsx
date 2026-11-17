@@ -99,8 +99,8 @@ const ComponentPreviews = () => {
       setAsset(null);
       setNotice(
         fileId === null
-          ? 'Component preview removed. Strapi is reloading.'
-          : 'Component preview saved. Strapi is reloading.'
+          ? 'Component preview removed.'
+          : 'Component preview saved.'
       );
     } catch (saveError) {
       setError(
