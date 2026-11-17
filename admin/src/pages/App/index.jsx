@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -9,33 +9,62 @@ import {
   CardHeader,
   CardTitle,
   EmptyStateLayout,
-  Field,
   Flex,
   Grid,
   Loader,
-  SingleSelect,
-  SingleSelectOption,
+  Tabs,
   Typography,
 } from '@strapi/design-system';
 import { Image, Images } from '@strapi/icons';
 import { Layouts, Page, useFetchClient, useStrapiApp } from '@strapi/strapi/admin';
 
+const previewImageExtensions = new Set([
+  '.avif',
+  '.gif',
+  '.jpeg',
+  '.jpg',
+  '.png',
+  '.webp',
+]);
+
 const ComponentPreviews = () => {
-  const { get, put } = useFetchClient();
+  const { get, post, put } = useFetchClient();
   const MediaLibraryDialog = useStrapiApp(
     'ComponentPreviews',
     (state) => state.components['media-library']
   );
   const [components, setComponents] = useState([]);
   const [componentUid, setComponentUid] = useState('');
+  const [activeCategory, setActiveCategory] = useState('');
   const [asset, setAsset] = useState(null);
   const [isMediaLibraryOpen, setIsMediaLibraryOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const uploadInputRef = useRef(null);
+  const uploadComponentUidRef = useRef('');
 
-  const selectedComponent = components.find(({ uid }) => uid === componentUid);
+  const groupedComponents = components.reduce((groups, component) => {
+    groups[component.category] ??= [];
+    groups[component.category].push(component);
+    return groups;
+  }, {});
+  const categories = Object.keys(groupedComponents).sort((left, right) =>
+    left.localeCompare(right)
+  );
+  const selectedCategory = categories.includes(activeCategory)
+    ? activeCategory
+    : categories[0] ?? '';
+
+  Object.values(groupedComponents).forEach((categoryComponents) => {
+    categoryComponents.sort(
+      (left, right) =>
+        left.displayName.localeCompare(right.displayName) ||
+        left.uid.localeCompare(right.uid)
+    );
+  });
 
   useEffect(() => {
     let isMounted = true;
@@ -74,8 +103,8 @@ const ComponentPreviews = () => {
     };
   }, [get]);
 
-  const savePreview = async (fileId) => {
-    if (!componentUid) {
+  const savePreview = async (uid, fileId) => {
+    if (!uid) {
       return;
     }
 
@@ -85,13 +114,13 @@ const ComponentPreviews = () => {
 
     try {
       const { data } = await put('/component-preview/components', {
-        uid: componentUid,
+        uid,
         fileId,
       });
 
       setComponents((currentComponents) =>
         currentComponents.map((component) =>
-          component.uid === componentUid
+          component.uid === uid
             ? { ...component, preview: data.data.preview }
             : component
         )
@@ -114,16 +143,91 @@ const ComponentPreviews = () => {
     }
   };
 
+  const openMediaLibrary = (uid) => {
+    setComponentUid(uid);
+    setAsset(null);
+    setError('');
+    setNotice('');
+    setIsMediaLibraryOpen(true);
+  };
+
+  const openLocalFilePicker = (uid) => {
+    setComponentUid(uid);
+    setAsset(null);
+    setError('');
+    setNotice('');
+    uploadComponentUidRef.current = uid;
+    uploadInputRef.current?.click();
+  };
+
+  const uploadLocalImage = async (event) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    const uid = uploadComponentUidRef.current;
+
+    if (!file || !uid) {
+      return;
+    }
+
+    const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    if (!file.type.startsWith('image/') || !previewImageExtensions.has(extension)) {
+      setError('Choose an AVIF, GIF, JPEG, PNG, or WebP image.');
+      return;
+    }
+
+    setIsUploading(true);
+    setError('');
+    setNotice('');
+
+    try {
+      const formData = new FormData();
+      formData.append('files', file);
+      formData.append(
+        'fileInfo',
+        JSON.stringify({
+          name: file.name,
+          caption: null,
+          alternativeText: null,
+          folder: null,
+        })
+      );
+
+      const { data } = await post('/upload/files', formData);
+      if (!data?.id || !data.url) {
+        throw new Error('The Media Library did not return the uploaded image.');
+      }
+
+      setAsset(data);
+      setNotice('Image uploaded. Save it to use it as this component preview.');
+    } catch (uploadError) {
+      setError(
+        uploadError.response?.data?.error?.message ??
+          uploadError.response?.data?.error ??
+          uploadError.message ??
+          'Unable to upload the image.'
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
   return (
     <Page.Main>
       <Page.Title>Component previews</Page.Title>
       <Layouts.Header
         title="Component previews"
-        subtitle="Choose an image for a component to make it easier to recognize in the Content-Type Builder."
+        subtitle="Choose or upload an image for a component to make it easier to recognize in the Content-Type Builder."
       />
 
       <Layouts.Content>
         <Flex direction="column" gap={5}>
+          <input
+            ref={uploadInputRef}
+            type="file"
+            accept=".avif,.gif,.jpeg,.jpg,.png,.webp"
+            hidden
+            onChange={uploadLocalImage}
+          />
           <Card>
             <CardContent padding={5}>
               <Flex alignItems="center" gap={4}>
@@ -140,9 +244,8 @@ const ComponentPreviews = () => {
                     Make components easier to find
                   </Typography>
                   <Typography variant="pi" textColor="neutral600">
-                    Pick a component, choose an image from the Media Library, and
-                    save it as the component thumbnail. The image is copied into
-                    this project so Strapi can serve it as a preview.
+                    Choose or upload an image for a component. The image is
+                    copied into this project so Strapi can serve it as a preview.
                   </Typography>
                 </Box>
                 <Badge variant="primary" size="S">
@@ -165,7 +268,7 @@ const ComponentPreviews = () => {
           {notice && (
             <Alert
               variant="success"
-              title="Preview updated"
+              title="Action completed"
               closeLabel="Dismiss notification"
               onClose={() => setNotice('')}
             >
@@ -183,136 +286,170 @@ const ComponentPreviews = () => {
               content="No components were found in this project."
             />
           ) : (
-            <Grid.Root gridCols={3} gap={5}>
-              <Grid.Item col={1}>
-                <Card>
-                  <CardHeader padding={5} direction="column" alignItems="flex-start" gap={1}>
-                    <CardTitle tag="h2" variant="delta">
-                      Choose a component
-                    </CardTitle>
-                    <Typography variant="pi" textColor="neutral600">
-                      Select which component you want to update.
-                    </Typography>
-                  </CardHeader>
-                  <CardContent padding={5} paddingTop={0}>
-                    <Field.Root name="component">
-                      <Field.Label>Component</Field.Label>
-                      <SingleSelect
-                        aria-label="Component"
-                        value={componentUid}
-                        onChange={(value) => {
-                          setComponentUid(String(value));
-                          setAsset(null);
-                          setError('');
-                          setNotice('');
-                        }}
-                      >
-                        {components.map((component) => (
-                          <SingleSelectOption key={component.uid} value={component.uid}>
-                            {component.displayName} ({component.uid})
-                          </SingleSelectOption>
-                        ))}
-                      </SingleSelect>
-                    </Field.Root>
-                    {selectedComponent && (
-                      <Box marginTop={4}>
-                        <Typography variant="sigma" textColor="neutral600">
-                          COMPONENT UID
-                        </Typography>
-                        <Typography variant="pi" textColor="neutral800">
-                          {selectedComponent.uid}
-                        </Typography>
-                      </Box>
-                    )}
-                  </CardContent>
-                </Card>
-              </Grid.Item>
+            <Tabs.Root value={selectedCategory} onValueChange={setActiveCategory}>
+              <Tabs.List aria-label="Component categories">
+                {categories.map((category) => (
+                  <Tabs.Trigger key={category} value={category}>
+                    {category
+                      .replace(/[-_]/g, ' ')
+                      .replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                  </Tabs.Trigger>
+                ))}
+              </Tabs.List>
+              {categories.map((category) => (
+                <Tabs.Content key={category} value={category}>
+                  <Grid.Root
+                    gridCols={3}
+                    gap={5}
+                    style={{
+                      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                      gridAutoRows: '1fr',
+                    }}
+                  >
+                    {groupedComponents[category].map((component) => {
+                      const draftAsset =
+                        componentUid === component.uid ? asset : null;
+                      const preview = draftAsset?.url ?? component.preview;
+                      const isBusy = isSaving || isUploading;
 
-              <Grid.Item col={2}>
-                <Card>
-                  <CardHeader padding={5} justifyContent="space-between">
-                    <Box>
-                      <CardTitle tag="h2" variant="delta">
-                        Preview image
-                      </CardTitle>
-                      <Typography variant="pi" textColor="neutral600">
-                        This thumbnail appears in the component picker.
-                      </Typography>
-                    </Box>
-                    <Badge
-                      variant={
-                        asset ? 'warning' : selectedComponent?.preview ? 'success' : 'neutral'
-                      }
-                    >
-                      {asset ? 'Unsaved change' : selectedComponent?.preview ? 'Image set' : 'No image'}
-                    </Badge>
-                  </CardHeader>
-                  <CardContent padding={5} paddingTop={0}>
-                    <Flex
-                      alignItems="center"
-                      justifyContent="center"
-                      background="neutral100"
-                      hasRadius
-                      minHeight="240px"
-                      padding={4}
-                    >
-                      {asset?.url || selectedComponent?.preview ? (
-                        <Box
-                          as="img"
-                          src={asset?.url ?? selectedComponent.preview}
-                          alt={asset?.name ?? `${selectedComponent.displayName} preview`}
-                          maxWidth="100%"
-                          maxHeight="240px"
-                          objectFit="contain"
-                        />
-                      ) : (
-                        <Flex direction="column" alignItems="center" gap={3}>
-                          <Image width="32px" height="32px" />
-                          <Typography variant="pi" textColor="neutral600">
-                            Choose an image to see a preview here.
-                          </Typography>
-                        </Flex>
-                      )}
-                    </Flex>
-
-                    <Flex gap={3} marginTop={5} wrap="wrap">
-                      <Button
-                        variant="secondary"
-                        startIcon={<Images />}
-                        onClick={() => {
-                          setError('');
-                          setIsMediaLibraryOpen(true);
-                        }}
-                        disabled={isSaving}
-                      >
-                        Select image
-                      </Button>
-
-                      {asset && (
-                        <Button
-                          onClick={() => savePreview(asset.id)}
-                          loading={isSaving}
-                          disabled={isSaving}
+                      return (
+                        <Grid.Item
+                          key={component.uid}
+                          col={1}
+                          style={{ minWidth: 0 }}
                         >
-                          Save preview
-                        </Button>
-                      )}
+                          <Card
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              minWidth: 0,
+                              display: 'flex',
+                              flexDirection: 'column',
+                            }}
+                          >
+                            <CardHeader
+                              padding={4}
+                              direction="column"
+                              alignItems="flex-start"
+                              gap={1}
+                            >
+                              <Flex
+                                alignItems="center"
+                                justifyContent="space-between"
+                                width="100%"
+                                gap={2}
+                              >
+                                <CardTitle tag="h2" variant="delta">
+                                  {component.displayName}
+                                </CardTitle>
+                                <Badge
+                                  variant={
+                                    draftAsset
+                                      ? 'warning'
+                                      : component.preview
+                                        ? 'success'
+                                        : 'neutral'
+                                  }
+                                >
+                                  {draftAsset
+                                    ? 'Unsaved change'
+                                    : component.preview
+                                      ? 'Image set'
+                                      : 'No image'}
+                                </Badge>
+                              </Flex>
+                              <Typography variant="pi" textColor="neutral600">
+                                {component.uid}
+                              </Typography>
+                            </CardHeader>
+                            <CardContent
+                              padding={4}
+                              paddingTop={0}
+                              style={{
+                                display: 'flex',
+                                flex: 1,
+                                flexDirection: 'column',
+                              }}
+                            >
+                              <Flex
+                                alignItems="center"
+                                justifyContent="center"
+                                background="neutral100"
+                                hasRadius
+                                height="180px"
+                                width="100%"
+                                padding={3}
+                              >
+                                {preview ? (
+                                  <Box
+                                    as="img"
+                                    src={preview}
+                                    alt={`${component.displayName} preview`}
+                                    maxWidth="100%"
+                                    maxHeight="180px"
+                                    objectFit="contain"
+                                  />
+                                ) : (
+                                  <Flex direction="column" alignItems="center" gap={2}>
+                                    <Image width="32px" height="32px" />
+                                    <Typography variant="pi" textColor="neutral600">
+                                      No preview image
+                                    </Typography>
+                                  </Flex>
+                                )}
+                              </Flex>
 
-                      {selectedComponent?.preview && !asset && (
-                        <Button
-                          variant="danger"
-                          onClick={() => savePreview(null)}
-                          loading={isSaving}
-                          disabled={isSaving}
-                        >
-                          Remove preview
-                        </Button>
-                      )}
-                    </Flex>
-                  </CardContent>
-                </Card>
-              </Grid.Item>
-            </Grid.Root>
+                              <Flex
+                                gap={3}
+                                marginTop="auto"
+                                paddingTop={4}
+                                wrap="wrap"
+                              >
+                                <Button
+                                  variant="secondary"
+                                  startIcon={<Images />}
+                                  onClick={() => openMediaLibrary(component.uid)}
+                                  disabled={isBusy}
+                                >
+                                  Media Library
+                                </Button>
+                                <Button
+                                  variant="secondary"
+                                  loading={isUploading && componentUid === component.uid}
+                                  onClick={() => openLocalFilePicker(component.uid)}
+                                  disabled={isBusy}
+                                >
+                                  Upload from device
+                                </Button>
+                                {draftAsset && (
+                                  <Button
+                                    onClick={() => savePreview(component.uid, draftAsset.id)}
+                                    loading={isSaving}
+                                    disabled={isBusy}
+                                  >
+                                    Save preview
+                                  </Button>
+                                )}
+                                {component.preview && !draftAsset && (
+                                  <Button
+                                    variant="danger"
+                                    onClick={() => savePreview(component.uid, null)}
+                                    loading={isSaving}
+                                    disabled={isBusy}
+                                  >
+                                    Remove preview
+                                  </Button>
+                                )}
+                              </Flex>
+                            </CardContent>
+                          </Card>
+                        </Grid.Item>
+                      );
+                    })}
+                  </Grid.Root>
+                </Tabs.Content>
+              ))}
+            </Tabs.Root>
           )}
         </Flex>
       </Layouts.Content>

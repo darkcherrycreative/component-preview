@@ -1,10 +1,11 @@
 # Component Previews
 
 This Strapi 5 plugin lets an administrator choose a component preview image from
-the Media Library using the **Component Previews** admin page. The Content-Type
-Builder does not expose a supported extension point inside its component edit
-modal, so this plugin provides a dedicated page alongside it. The plugin copies
-local-provider images into
+the Media Library or upload one from the device using the **Component Previews**
+admin page. Components are grouped by category and shown alphabetically in a
+grid. The Content-Type Builder does not expose a supported extension point
+inside its component edit modal, so this plugin provides a dedicated page
+alongside it. The plugin copies local-provider images into
 `public/_component-previews/` and writes the resulting path to the component's
 `info.preview` schema setting. Changes are applied to the running server's
 component metadata immediately, without restarting Strapi.

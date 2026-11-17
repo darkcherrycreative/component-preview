@@ -105,6 +105,7 @@ module.exports = ({ strapi }) => ({
       )
       .map(([uid, component]) => ({
         uid,
+        category: component.category,
         displayName: component.info?.displayName ?? component.modelName ?? uid,
         preview: component.info?.preview ?? null,
       }))
