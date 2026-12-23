@@ -1,7 +1,44 @@
 {
   "name": "strapi-plugin-component-preview",
   "version": "1.0.0",
-  "private": true,
+  "description": "A Strapi 5 plugin for assigning preview images to components.",
+  "keywords": [
+    "strapi",
+    "strapi-plugin",
+    "strapi5",
+    "component-preview",
+    "components"
+  ],
+  "author": "Dark Cherry Creative",
+  "homepage": "https://github.com/darkcherrycreative/component-preview",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/darkcherrycreative/component-preview.git"
+  },
+  "bugs": {
+    "url": "https://github.com/darkcherrycreative/component-preview/issues"
+  },
+  "main": "./server/src/index.js",
+  "files": [
+    "admin",
+    "server",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "peerDependencies": {
+    "@strapi/strapi": "^5.0.0",
+    "react": "^18.0.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "strapi": {
     "name": "component-preview",
     "displayName": "Component Preview",
@@ -10,10 +47,13 @@
   },
   "exports": {
     "./strapi-admin": {
+      "source": "./admin/src/index.js",
       "import": "./admin/src/index.js"
     },
     "./strapi-server": {
-      "require": "./server/src/index.js"
+      "source": "./server/src/index.js",
+      "require": "./server/src/index.js",
+      "default": "./server/src/index.js"
     }
   }
 }
